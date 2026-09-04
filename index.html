@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Essay</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="crumbs">
+        <span class="crumb muted">Local</span>
+        <span class="sep">/</span>
+        <h1 class="title" id="title" contenteditable="true" spellcheck="true" data-placeholder="Untitled">Untitled</h1>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="btn" id="btn-new" title="Start a blank folio">New</button>
+        <div class="menu">
+          <button type="button" class="btn" id="btn-open">Open</button>
+          <div class="menu-pop hidden" id="open-menu">
+            <div class="menu-label">Folios on disk</div>
+            <div id="folio-list" class="folio-list"></div>
+            <button type="button" class="menu-item" id="btn-open-file">Open file…</button>
+          </div>
+        </div>
+        <span class="folio-name" id="folio-name" title="Working folio">untitled.folio.json</span>
+        <span class="saved" id="saved">Saved</span>
+        <div class="menu">
+          <button type="button" class="btn primary-lite" id="btn-publish">Publish</button>
+          <div class="menu-pop hidden" id="publish-menu">
+            <button type="button" class="menu-item" id="btn-export-md">Markdown (.md)</button>
+            <button type="button" class="menu-item" id="btn-export-txt">Plain text (.txt)</button>
+            <button type="button" class="menu-item" id="btn-export-rtf">Rich text (.rtf)</button>
+            <button type="button" class="menu-item" id="btn-export-html">HTML (.html)</button>
+          </div>
+        </div>
+        <button type="button" class="btn" id="btn-save-folio" title="Download the full working folio">Save folio</button>
+        <select id="font-family" class="sel" title="Editor font">
+          <option value="mono">Mono</option>
+          <option value="serif">Serif</option>
+          <option value="sans">Sans</option>
+          <option value="duo">Serif + mono</option>
+          <option value="rounded">Rounded</option>
+          <option value="slab">Slab</option>
+          <option value="book">Book</option>
+        </select>
+        <select id="font-size" class="sel" title="Editor size">
+          <option value="sm">S</option>
+          <option value="md" selected>M</option>
+          <option value="lg">L</option>
+        </select>
+        <select id="palette" class="sel" title="Page colors">
+          <option value="paper">Paper</option>
+          <option value="ink">Ink</option>
+          <option value="dusk">Dusk</option>
+          <option value="forest">Forest</option>
+          <option value="sand">Sand</option>
+          <option value="rose">Rose</option>
+        </select>
+        <button type="button" class="btn" id="btn-theme" title="Toggle light/dark base">Dark</button>
+        <input type="file" id="file-open" accept=".json,.folio.json,.md,.txt" hidden />
+      </div>
+    </header>
+
+    <div class="workspace">
+      <nav class="rail left-rail" aria-label="Rewrite">
+        <button type="button" class="rail-btn active" id="toggle-left" title="Rewrite">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M15 5l4 4"/></svg>
+        </button>
+      </nav>
+
+      <aside class="sidebar left-sidebar" id="left-sidebar">
+        <div class="sidebar-head">
+          <h2>Rewrite</h2>
+        </div>
+        <div class="hint">
+          Click a sentence to iterate on it. Add versions by typing them yourself, then swap the one that fits. Nothing here is generated.
+        </div>
+        <div id="rewrite-empty" class="empty-panel">Select a sentence in the draft.</div>
+        <div id="rewrite-panel" class="rewrite-panel hidden">
+          <div class="rewrite-label">Versions</div>
+          <div id="version-list" class="version-list"></div>
+          <label class="add-label" for="new-version">New version</label>
+          <textarea id="new-version" rows="3" placeholder="Type another way to say it…"></textarea>
+          <button type="button" class="btn primary" id="btn-add-version">Add version</button>
+        </div>
+        <div class="sidebar-foot">
+        <details class="shortcuts" id="shortcuts">
+          <summary>Keyboard shortcuts</summary>
+          <dl class="shortcut-list">
+            <div><dt>Enter</dt><dd>New sentence (keeps format)</dd></div>
+            <div><dt>Shift+Enter</dt><dd>New paragraph → resets to P</dd></div>
+            <div><dt>↑ / ↓</dt><dd>Move between sentences</dd></div>
+            <div><dt>Shift+↑ / ↓</dt><dd>Extend selection</dd></div>
+            <div><dt>Shift+click</dt><dd>Select a range</dd></div>
+            <div><dt>Backspace</dt><dd>Merge up / delete selection</dd></div>
+            <div><dt>/</dt><dd>Open slash menu</dd></div>
+            <div><dt>Tab</dt><dd>Expand slash prefix</dd></div>
+            <div><dt>Esc</dt><dd>Close menu / clear selection</dd></div>
+          </dl>
+        </details>
+        <details class="shortcuts" id="slash-guide">
+          <summary>Slash menu</summary>
+          <dl class="shortcut-list">
+            <div><dt>/p</dt><dd>Paragraph</dd></div>
+            <div><dt>/h1</dt><dd>Heading 1</dd></div>
+            <div><dt>/h2</dt><dd>Heading 2</dd></div>
+            <div><dt>/h3</dt><dd>Heading 3</dd></div>
+            <div><dt>/h4</dt><dd>Heading 4</dd></div>
+            <div><dt>/bullet</dt><dd>Bulleted list</dd></div>
+            <div><dt>/number</dt><dd>Numbered list</dd></div>
+            <div><dt>/section</dt><dd>New section (name on page)</dd></div>
+            <div><dt>Tab</dt><dd>Expand short prefix</dd></div>
+            <div><dt>Enter</dt><dd>Apply highlighted command</dd></div>
+          </dl>
+        </details>
+        </div>
+      </aside>
+
+      <main class="editor-wrap">
+        <div class="format-bar" id="format-bar">
+          <button type="button" class="fmt" data-style="body" title="Body">P</button>
+          <button type="button" class="fmt" data-style="h1" title="Heading 1">H1</button>
+          <button type="button" class="fmt" data-style="h2" title="Heading 2">H2</button>
+          <button type="button" class="fmt" data-style="h3" title="Heading 3">H3</button>
+          <button type="button" class="fmt" data-style="h4" title="Heading 4">H4</button>
+          <span class="fmt-gap"></span>
+          <button type="button" class="fmt" data-style="ul" title="Bullets">•</button>
+          <button type="button" class="fmt" data-style="ol" title="Numbered">1.</button>
+          <span class="fmt-gap"></span>
+          <button type="button" class="fmt align" data-align="left" title="Align left"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4V5zm0 6h10v2H4v-2zm0 6h16v2H4v-2z"/></svg></button>
+          <button type="button" class="fmt align" data-align="center" title="Align center"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4V5zm3 6h10v2H7v-2zm-3 6h16v2H4v-2z"/></svg></button>
+          <button type="button" class="fmt align" data-align="right" title="Align right"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4V5zm6 6h10v2H10v-2zm-6 6h16v2H4v-2z"/></svg></button>
+          <span class="fmt-gap"></span>
+          <span class="hl-label">Mark</span>
+          <button type="button" class="hl" data-hl="yellow" title="Highlight yellow"></button>
+          <button type="button" class="hl" data-hl="green" title="Highlight green"></button>
+          <button type="button" class="hl" data-hl="blue" title="Highlight blue"></button>
+          <button type="button" class="hl" data-hl="pink" title="Highlight pink"></button>
+          <button type="button" class="hl clear" data-hl="" title="Clear highlight">✕</button>
+        </div>
+        <article class="editor" id="editor" spellcheck="true"></article>
+        <div class="float-bar">
+          <button type="button" class="icon-btn" id="btn-undo" title="Undo">↶</button>
+          <button type="button" class="icon-btn" id="btn-redo" title="Redo">↷</button>
+          <span class="sel-hint" id="sel-hint"></span>
+          <span class="wordcount" id="wordcount">0 words</span>
+        </div>
+      </main>
+
+      <nav class="rail right-rail" aria-label="Tools">
+        <button type="button" class="rail-btn active" data-tab="outline" title="Outline">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>
+        </button>
+        <button type="button" class="rail-btn" data-tab="notes" title="Notes">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4"/></svg>
+        </button>
+        <button type="button" class="rail-btn" data-tab="refs" title="References">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h11M8 12h11M8 18h11"/><path d="M4 6v.01M4 12v.01M4 18v.01"/></svg>
+        </button>
+        <button type="button" class="rail-btn" data-tab="stats" title="Stats">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
+        </button>
+      </nav>
+
+      <aside class="sidebar right-sidebar" id="right-sidebar">
+        <section class="tab-panel" data-panel="outline">
+          <div class="sidebar-head">
+            <h2>Outline</h2>
+            <button type="button" class="btn small" id="btn-add-section">+ Section</button>
+          </div>
+          <div id="outline-list" class="outline-list"></div>
+        </section>
+        <section class="tab-panel hidden" data-panel="notes">
+          <div class="sidebar-head"><h2>Notes</h2></div>
+          <label class="add-label" for="note-scope">Attach to</label>
+          <select id="note-scope" class="sel block-sel" title="Where this note belongs">
+            <option value="essay">Whole essay</option>
+            <option value="section">Current section</option>
+            <option value="paragraph">Current paragraph</option>
+          </select>
+          <textarea id="new-note" rows="3" placeholder="Make a note…"></textarea>
+          <button type="button" class="btn primary" id="btn-add-note">Add note</button>
+          <div id="notes-list" class="stack"></div>
+        </section>
+        <section class="tab-panel hidden" data-panel="refs">
+          <div class="sidebar-head"><h2>References</h2></div>
+          <textarea id="new-ref" rows="3" placeholder="Paste a quote, URL, or citation…"></textarea>
+          <button type="button" class="btn primary" id="btn-add-ref">Add reference</button>
+          <div id="refs-list" class="stack"></div>
+        </section>
+        <section class="tab-panel hidden" data-panel="stats">
+          <div class="sidebar-head"><h2>Stats</h2></div>
+          <dl class="stats" id="stats"></dl>
+        </section>
+      </aside>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

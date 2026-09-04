@@ -1,0 +1,9 @@
+data/folios/*.folio.json
+data/current.txt
+data/published.md
+data/essay.json
+data/essay.md
+__pycache__/
+.DS_Store
+*.png
+_align_test.html
