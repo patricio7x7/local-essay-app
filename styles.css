@@ -63,16 +63,53 @@ body {
 .saved.dirty { color: var(--muted); background: var(--bg); }
 
 .workspace {
+  --left-open-w: 300px;
+  --right-open-w: 300px;
+  --left-w: var(--left-open-w);
+  --right-w: var(--right-open-w);
   flex: 1;
   display: grid;
-  grid-template-columns: 48px 300px 1fr 48px 300px;
+  grid-template-columns: 48px var(--left-w) 0px 1fr 0px 48px var(--right-w);
   min-height: 0;
 }
-.workspace.left-collapsed { grid-template-columns: 48px 0 1fr 48px 300px; }
-.workspace.right-collapsed { grid-template-columns: 48px 300px 1fr 48px 0; }
-.workspace.left-collapsed.right-collapsed { grid-template-columns: 48px 0 1fr 48px 0; }
+.workspace.left-collapsed { --left-w: 0px; }
+.workspace.right-collapsed { --right-w: 0px; }
 .workspace.left-collapsed .left-sidebar,
-.workspace.right-collapsed .right-sidebar { display: none; }
+.workspace.right-collapsed .right-sidebar {
+  width: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.resizer {
+  position: relative;
+  width: 8px;
+  margin: 0 -4px;
+  z-index: 15;
+  cursor: col-resize;
+  touch-action: none;
+}
+.resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.12s;
+}
+.resizer:hover::after,
+.resizer.dragging::after {
+  background: var(--sage);
+}
+body.resizing-col {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
 
 .rail {
   background: var(--panel);
@@ -164,6 +201,13 @@ body {
 }
 .btn.primary:hover { filter: brightness(0.96); }
 .btn.small { padding: 4px 8px; font-size: 11px; }
+.btn.small.active {
+  background: var(--sage-soft);
+  border-color: var(--sage-mid);
+  color: var(--sage-ink);
+  font-weight: 600;
+}
+.sidebar-head-actions { display: flex; align-items: center; gap: 6px; }
 .btn.ghost { border-color: transparent; color: var(--muted); }
 .btn.danger { color: var(--warn); }
 
@@ -370,6 +414,9 @@ textarea:focus, input:focus { outline: 2px solid var(--sage-mid); border-color: 
   padding: 4px 8px 4px 18px;
   cursor: pointer;
   border-radius: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .outline-p:hover { background: var(--panel); color: var(--ink); }
 
@@ -395,7 +442,7 @@ textarea:focus, input:focus { outline: 2px solid var(--sage-mid); border-color: 
 .drop-target { outline: 2px dashed var(--sage); outline-offset: 2px; }
 
 @media (max-width: 1100px) {
-  .workspace { grid-template-columns: 48px 260px 1fr 48px 260px; }
+  .workspace { --left-open-w: 260px; --right-open-w: 260px; }
 }
 
 .folio-name { font-size: 11px; color: var(--muted); max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

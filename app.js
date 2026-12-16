@@ -62,7 +62,29 @@
     });
     return parts.join("\n").trim() + "\n";
   };
-  const toPlain = (doc) => toMarkdown(doc).replace(/^#{1,6}\s+/gm, "");
+  const toPlain = (doc) => {
+    const parts = [];
+    if (doc.title) parts.push(doc.title.trim(), "");
+    doc.sections.forEach((sec, si) => {
+      if (si > 0) parts.push("");
+      if (sec.heading) parts.push(sec.heading.trim(), "");
+      sec.paragraphs.forEach((p) => {
+        const style = p.style || "body";
+        const bits = p.sentences.map(activeText).map((x) => x.trim()).filter(Boolean);
+        if (!bits.length) return;
+        if (style === "ul") {
+          bits.forEach((b) => parts.push("- " + b));
+          parts.push("");
+        } else if (style === "ol") {
+          bits.forEach((b, i) => parts.push(i + 1 + ". " + b));
+          parts.push("");
+        } else {
+          parts.push(bits.join(" "), "");
+        }
+      });
+    });
+    return parts.join("\r\n").trim() + "\r\n";
+  };
   const toHtmlArticle = (doc) => {
     const esc = (t) =>
       String(t)
@@ -95,26 +117,47 @@
       String(s || "")
         .replace(/\\/g, "\\\\")
         .replace(/{/g, "\\{")
-        .replace(/}/g, "\\}");
-    let body = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\f0\\fs24\n";
-    body += "{\\b " + esc(doc.title || "Untitled") + "\\b0}\\par\\par\n";
-    doc.sections.forEach((sec) => {
-      if (sec.heading) body += "{\\b " + esc(sec.heading) + "\\b0}\\par\\par\n";
+        .replace(/}/g, "\\}")
+        .replace(/[^\x00-\x7F]/g, (ch) => {
+          const code = ch.charCodeAt(0);
+          return "\\u" + (code > 32767 ? code - 65536 : code) + "?";
+        });
+    const out = [
+      "{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\fs24",
+      "\\pard\\sa240{\\fs36\\b " + esc(doc.title || "Untitled") + "}\\par",
+    ];
+    doc.sections.forEach((sec, si) => {
+      if (si > 0) {
+        out.push("\\pard\\sa160\\par");
+      }
+      if (sec.heading) {
+        out.push("\\pard\\sb240\\sa160{\\fs28\\b " + esc(sec.heading.trim()) + "}\\par");
+      }
       sec.paragraphs.forEach((p) => {
         const style = p.style || "body";
         const bits = p.sentences.map(activeText).map((x) => x.trim()).filter(Boolean);
         if (!bits.length) return;
-        if (style === "h1") body += "{\\fs48\\b " + esc(bits.join(" ")) + "\\b0\\fs24}\\par\\par\n";
-        else if (style === "h2") body += "{\\fs36\\b " + esc(bits.join(" ")) + "\\b0\\fs24}\\par\\par\n";
-        else if (style === "h3") body += "{\\fs28\\b " + esc(bits.join(" ")) + "\\b0\\fs24}\\par\\par\n";
-        else if (style === "h4") body += "{\\b " + esc(bits.join(" ")) + "\\b0}\\par\\par\n";
-        else if (style === "ul") bits.forEach((b) => { body += "\\bullet  " + esc(b) + "\\par\n"; });
-        else if (style === "ol") bits.forEach((b, i) => { body += String(i + 1) + ". " + esc(b) + "\\par\n"; });
-        else body += esc(bits.join(" ")) + "\\par\\par\n";
-        if (style === "ul" || style === "ol") body += "\\par\n";
+        if (style === "h1") out.push("\\pard\\sb240\\sa140{\\fs44\\b " + esc(bits.join(" ")) + "}\\par");
+        else if (style === "h2") out.push("\\pard\\sb220\\sa120{\\fs34\\b " + esc(bits.join(" ")) + "}\\par");
+        else if (style === "h3") out.push("\\pard\\sb180\\sa100{\\fs28\\b " + esc(bits.join(" ")) + "}\\par");
+        else if (style === "h4") out.push("\\pard\\sb140\\sa100{\\fs24\\b " + esc(bits.join(" ")) + "}\\par");
+        else if (style === "ul") {
+          bits.forEach((b, idx) => {
+            const sa = idx === bits.length - 1 ? "\\sa200" : "\\sa60";
+            out.push("\\pard\\li360" + sa + "\\bullet  " + esc(b) + "\\par");
+          });
+        } else if (style === "ol") {
+          bits.forEach((b, i) => {
+            const sa = i === bits.length - 1 ? "\\sa200" : "\\sa60";
+            out.push("\\pard\\li360" + sa + String(i + 1) + ". " + esc(b) + "\\par");
+          });
+        } else {
+          out.push("\\pard\\sa200\\sl276\\slmult1 " + esc(bits.join(" ")) + "\\par");
+        }
       });
     });
-    return body + "}\n";
+    out.push("}");
+    return out.join("\n") + "\n";
   };
 
   const slugName = (title) => {
@@ -417,6 +460,11 @@
       updateStats();
       scheduleSave();
     });
+    text.addEventListener("beforeinput", (e) => {
+      if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") {
+        e.preventDefault();
+      }
+    });
     text.addEventListener("keydown", (e) => onSentenceKey(e, s, text));
     text.addEventListener("paste", (e) => {
       e.preventDefault();
@@ -701,22 +749,35 @@
       pushUndo();
       const loc = findSentence(doc, s.id);
       if (!loc) return;
-      const newS = emptySentence();
       const style = loc.p.style || "body";
       const empty = !(activeText(s) || "").trim();
-      if (e.shiftKey || (empty && style !== "body")) {
-        // New paragraph always returns to body (P). Empty heading/list + Enter also drops to P.
-        const np = { id: uid(), style: "body", sentences: [newS] };
-        loc.sec.paragraphs.splice(loc.pi + 1, 0, np);
+      const raw = textEl.textContent || "";
+      const { start, end } = getSelectionOffsets(textEl);
+      const before = raw.slice(0, start).replace(/[ \t]+$/, "");
+      const after = raw.slice(end).replace(/^[ \t]+/, "");
+
+      if (style === "body" || e.shiftKey || (empty && style !== "body")) {
         if (empty && style !== "body" && loc.p.sentences.length === 1) {
           loc.p.style = "body";
         }
-      } else {
-        loc.p.sentences.splice(loc.xi + 1, 0, newS);
+        setActiveText(s, before);
+        const newS = emptySentence(after);
+        const trailing = loc.p.sentences.splice(loc.xi + 1);
+        const np = { id: uid(), style: "body", sentences: [newS, ...trailing] };
+        loc.sec.paragraphs.splice(loc.pi + 1, 0, np);
+        selectedId = newS.id;
+        renderAll();
+        focusSentence(newS.id, true);
+        scheduleSave();
+        return;
       }
+
+      setActiveText(s, before);
+      const newS = emptySentence(after);
+      loc.p.sentences.splice(loc.xi + 1, 0, newS);
       selectedId = newS.id;
       renderAll();
-      focusSentence(newS.id);
+      focusSentence(newS.id, true);
       scheduleSave();
       return;
     }
@@ -796,30 +857,37 @@
     }
   }
 
-  function saveCaretOffset(el) {
+  function getSelectionOffsets(el) {
     const sel = window.getSelection();
-    if (!sel || !sel.rangeCount) return 0;
+    if (!sel || !sel.rangeCount) return { start: 0, end: 0 };
     const range = sel.getRangeAt(0);
-    if (!el.contains(range.startContainer)) return 0;
-    const pre = range.cloneRange();
-    pre.selectNodeContents(el);
-    pre.setEnd(range.startContainer, range.startOffset);
-    return pre.toString().length;
+    if (!el.contains(range.startContainer)) return { start: 0, end: 0 };
+    const preStart = range.cloneRange();
+    preStart.selectNodeContents(el);
+    preStart.setEnd(range.startContainer, range.startOffset);
+    const start = preStart.toString().length;
+    if (range.collapsed) return { start, end: start };
+    const preEnd = range.cloneRange();
+    preEnd.selectNodeContents(el);
+    preEnd.setEnd(range.endContainer, range.endOffset);
+    return { start, end: preEnd.toString().length };
   }
 
-  function focusSentence(id) {
-    requestAnimationFrame(() => {
-      const el = $(`.sentence[data-sid="${id}"] .text`);
-      if (el) {
-        el.focus();
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        range.collapse(false);
-        const sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(range);
-      }
-    });
+  function saveCaretOffset(el) {
+    return getSelectionOffsets(el).start;
+  }
+
+  function focusSentence(id, atStart = false) {
+    const el = $(`.sentence[data-sid="${id}"] .text`);
+    if (el) {
+      el.focus();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(atStart);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
   }
 
   function selectSentence(id, rerender = true) {
@@ -1045,9 +1113,12 @@
       oh.appendChild(label);
       oh.appendChild(del);
       box.appendChild(oh);
-      sec.paragraphs.forEach((p) => {
+      let shown = 0;
+      for (const p of sec.paragraphs) {
         const line = p.sentences.map(activeText).join(" ").trim();
-        if (!line) return;
+        if (!line) continue;
+        if (!outlineShowAll && shown >= 1) break;
+        shown++;
         const item = document.createElement("div");
         item.className = "outline-p";
         item.textContent = line.split(/\s+/).slice(0, 10).join(" ") + (line.split(/\s+/).length > 10 ? "…" : "");
@@ -1060,7 +1131,7 @@
           }
         });
         box.appendChild(item);
-      });
+      }
       els.outline.appendChild(box);
     });
   }
@@ -1426,25 +1497,120 @@
     }
   });
 
+  let outlineShowAll = localStorage.getItem("essay.outlineParas") === "1";
+  const btnOutlineParas = $("#btn-outline-paras");
+  function syncOutlineParasBtn() {
+    if (!btnOutlineParas) return;
+    btnOutlineParas.classList.toggle("active", outlineShowAll);
+    btnOutlineParas.textContent = outlineShowAll ? "All ¶" : "1st line";
+  }
+  if (btnOutlineParas) {
+    syncOutlineParasBtn();
+    btnOutlineParas.addEventListener("click", () => {
+      outlineShowAll = !outlineShowAll;
+      localStorage.setItem("essay.outlineParas", outlineShowAll ? "1" : "0");
+      syncOutlineParasBtn();
+      renderOutline();
+    });
+  }
+
+  let lastRightTab = "outline";
+  const COLLAPSE_THRESHOLD = 120;
+
+  function setLeftCollapsed(collapsed) {
+    els.workspace.classList.toggle("left-collapsed", collapsed);
+    $("#toggle-left").classList.toggle("active", !collapsed);
+  }
+
+  function setRightCollapsed(collapsed, tab = lastRightTab) {
+    els.workspace.classList.toggle("right-collapsed", collapsed);
+    if (collapsed) {
+      $$(".right-rail .rail-btn").forEach((b) => b.classList.remove("active"));
+    } else {
+      lastRightTab = tab;
+      $$(".right-rail .rail-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+      $$(".right-sidebar .tab-panel").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== tab));
+    }
+  }
+
   $("#toggle-left").addEventListener("click", () => {
-    els.workspace.classList.toggle("left-collapsed");
-    $("#toggle-left").classList.toggle("active");
+    setLeftCollapsed(!els.workspace.classList.contains("left-collapsed"));
   });
+
   $$(".right-rail .rail-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tab = btn.dataset.tab;
       const collapsed = els.workspace.classList.contains("right-collapsed");
       const current = $(".right-rail .rail-btn.active");
       if (current && current.dataset.tab === tab && !collapsed) {
-        els.workspace.classList.add("right-collapsed");
-        btn.classList.remove("active");
+        setRightCollapsed(true, tab);
         return;
       }
-      els.workspace.classList.remove("right-collapsed");
-      $$(".right-rail .rail-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      $$(".right-sidebar .tab-panel").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== tab));
+      setRightCollapsed(false, tab);
     });
   });
+
+  function setupResizer(resizerEl, side) {
+    if (!resizerEl) return;
+    resizerEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      resizerEl.classList.add("dragging");
+      document.body.classList.add("resizing-col");
+      if (resizerEl.setPointerCapture) {
+        try { resizerEl.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+
+      const onMove = (ev) => {
+        const rect = els.workspace.getBoundingClientRect();
+        const maxW = Math.min(560, Math.max(240, rect.width - 360));
+        if (side === "left") {
+          const rawW = ev.clientX - rect.left - 48;
+          if (rawW < COLLAPSE_THRESHOLD) {
+            setLeftCollapsed(true);
+          } else {
+            const w = Math.min(maxW, Math.round(rawW));
+            els.workspace.style.setProperty("--left-open-w", w + "px");
+            setLeftCollapsed(false);
+          }
+        } else {
+          const rawW = rect.right - ev.clientX - 48;
+          if (rawW < COLLAPSE_THRESHOLD) {
+            setRightCollapsed(true);
+          } else {
+            const w = Math.min(maxW, Math.round(rawW));
+            els.workspace.style.setProperty("--right-open-w", w + "px");
+            setRightCollapsed(false);
+          }
+        }
+      };
+
+      const onUp = () => {
+        resizerEl.classList.remove("dragging");
+        document.body.classList.remove("resizing-col");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+
+    resizerEl.addEventListener("dblclick", () => {
+      if (side === "left") {
+        els.workspace.style.setProperty("--left-open-w", "300px");
+        setLeftCollapsed(false);
+      } else {
+        els.workspace.style.setProperty("--right-open-w", "300px");
+        setRightCollapsed(false);
+      }
+    });
+  }
+
+  setupResizer($("#resizer-left"), "left");
+  setupResizer($("#resizer-right"), "right");
 
   document.addEventListener("keydown", (e) => {
     const meta = e.metaKey || e.ctrlKey;
