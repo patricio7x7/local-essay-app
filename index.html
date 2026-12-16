@@ -11,7 +11,7 @@
     <header class="topbar">
       <div class="crumbs">
         <span class="crumb muted">Local</span>
-        <span class="version-tag" title="App build version">v0.2.1</span>
+        <span class="version-tag" title="App build version">v0.3.0</span>
         <span class="sep">/</span>
         <h1 class="title" id="title" contenteditable="true" spellcheck="true" data-placeholder="Untitled">Untitled</h1>
       </div>
@@ -74,17 +74,33 @@
       <aside class="sidebar left-sidebar" id="left-sidebar">
         <div class="sidebar-head">
           <h2>Rewrite</h2>
+          <div class="seg" role="tablist" aria-label="Rewrite scope">
+            <button type="button" class="seg-btn active" id="rw-mode-sentence" data-rw="sentence">Sentence</button>
+            <button type="button" class="seg-btn" id="rw-mode-section" data-rw="section">Section</button>
+          </div>
         </div>
-        <div class="hint">
+        <div class="hint" id="rewrite-hint">
           Click a sentence to iterate on it. Add versions by typing them yourself, then swap the one that fits. Nothing here is generated.
         </div>
-        <div id="rewrite-empty" class="empty-panel">Select a sentence in the draft.</div>
-        <div id="rewrite-panel" class="rewrite-panel hidden">
-          <div class="rewrite-label">Versions</div>
-          <div id="version-list" class="version-list"></div>
-          <label class="add-label" for="new-version">New version</label>
-          <textarea id="new-version" rows="3" placeholder="Type another way to say it…"></textarea>
-          <button type="button" class="btn primary" id="btn-add-version">Add version</button>
+        <div id="rewrite-sentence-wrap">
+          <div id="rewrite-empty" class="empty-panel">Select a sentence in the draft.</div>
+          <div id="rewrite-panel" class="rewrite-panel hidden">
+            <div class="rewrite-label">Versions</div>
+            <div id="version-list" class="version-list"></div>
+            <label class="add-label" for="new-version">New version</label>
+            <textarea id="new-version" rows="3" placeholder="Type another way to say it…"></textarea>
+            <button type="button" class="btn primary" id="btn-add-version">Add version</button>
+          </div>
+        </div>
+        <div id="rewrite-section-wrap" class="rewrite-panel hidden">
+          <div class="sec-rw-head">
+            <span class="rewrite-label" id="sec-rw-title">Section</span>
+            <button type="button" class="btn small" id="btn-dup-sec-version" title="Snapshot current section as a new version">Duplicate current</button>
+          </div>
+          <div id="sec-version-list" class="version-list"></div>
+          <label class="add-label" for="new-sec-version">New section version</label>
+          <textarea id="new-sec-version" rows="5" placeholder="Write or paste a whole section version (blank lines = paragraphs)…"></textarea>
+          <button type="button" class="btn primary" id="btn-add-sec-version">Add section version</button>
         </div>
         <div class="sidebar-foot">
         <details class="shortcuts" id="shortcuts">

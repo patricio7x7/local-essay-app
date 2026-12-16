@@ -1,7 +1,8 @@
 (() => {
-  const APP_VERSION = "0.2.1";
+  const APP_VERSION = "0.3.0";
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+  const cloneData = (x) => JSON.parse(JSON.stringify(x));
 
   const uid = () =>
     crypto.randomUUID ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2) + Date.now();
@@ -228,6 +229,49 @@
   let folioName = "untitled.folio.json";
   let multi = new Set();
   let anchorId = null;
+  let selectedSecId = null;
+  let rewriteMode = "sentence";
+
+  function activeSection() {
+    const loc = selectedId ? findSentence(doc, selectedId) : null;
+    if (loc) return loc.sec;
+    if (selectedSecId) {
+      const found = doc.sections.find((s) => s.id === selectedSecId);
+      if (found) return found;
+    }
+    return doc.sections[0] || null;
+  }
+
+  function ensureSectionVersions(sec) {
+    if (!sec) return;
+    if (!Array.isArray(sec.versions) || !sec.versions.length) {
+      const vid = uid();
+      sec.versions = [
+        {
+          id: vid,
+          heading: sec.heading || "",
+          paragraphs: cloneData(sec.paragraphs),
+          createdAt: new Date().toISOString(),
+        },
+      ];
+      sec.activeVersionId = vid;
+    } else if (!sec.activeVersionId || !sec.versions.some((v) => v.id === sec.activeVersionId)) {
+      sec.activeVersionId = sec.versions[0].id;
+    }
+  }
+
+  function syncActiveSectionVersion(sec) {
+    if (!sec || !Array.isArray(sec.versions) || !sec.activeVersionId) return;
+    const v = sec.versions.find((x) => x.id === sec.activeVersionId);
+    if (!v) return;
+    v.heading = sec.heading || "";
+    v.paragraphs = cloneData(sec.paragraphs);
+  }
+
+  function syncAllSectionVersions() {
+    if (!doc || !Array.isArray(doc.sections)) return;
+    doc.sections.forEach(syncActiveSectionVersion);
+  }
 
   const flatIds = () => {
     const out = [];
@@ -250,6 +294,11 @@
     stats: $("#stats"),
     rewriteEmpty: $("#rewrite-empty"),
     rewritePanel: $("#rewrite-panel"),
+    rewriteSentenceWrap: $("#rewrite-sentence-wrap"),
+    rewriteSectionWrap: $("#rewrite-section-wrap"),
+    secVersionList: $("#sec-version-list"),
+    newSecVersion: $("#new-sec-version"),
+    secRwTitle: $("#sec-rw-title"),
     versionList: $("#version-list"),
     newVersion: $("#new-version"),
     outline: $("#outline-list"),
@@ -282,9 +331,11 @@
   };
 
   const scheduleSave = (immediate = false) => {
+    syncAllSectionVersions();
     markDirty();
     clearTimeout(saveTimer);
     const run = async () => {
+      syncAllSectionVersions();
       const previous = folioName;
       const nextName = slugName(doc.title);
       folioName = nextName;
@@ -364,13 +415,30 @@
           h.blur();
         }
       });
+      h.addEventListener("focus", () => {
+        selectedSecId = sec.id;
+        if (rewriteMode === "section") renderRewrite();
+      });
       wrap.appendChild(h);
 
       const secNotes = (doc.notes || []).filter((n) => n.scope === "section" && n.sectionId === sec.id);
       const secRefs = (doc.references || []).filter((r) => r.scope === "section" && r.sectionId === sec.id);
-      if (secNotes.length || secRefs.length) {
+      const secVerCount = Array.isArray(sec.versions) ? sec.versions.length : 0;
+      if (secNotes.length || secRefs.length || secVerCount > 1) {
         const bar = document.createElement("div");
         bar.className = "sec-attachments";
+        if (secVerCount > 1) {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "attach-pill is-sec-ver";
+          pill.textContent = secVerCount + " versions";
+          pill.addEventListener("click", () => {
+            selectedSecId = sec.id;
+            setLeftCollapsed(false);
+            setRewriteMode("section");
+          });
+          bar.appendChild(pill);
+        }
         if (secNotes.length) {
           const pill = document.createElement("button");
           pill.type = "button";
@@ -1074,13 +1142,131 @@
     scheduleSave();
   }
 
+  function setRewriteMode(mode) {
+    rewriteMode = mode === "section" ? "section" : "sentence";
+    $("#rw-mode-sentence").classList.toggle("active", rewriteMode === "sentence");
+    $("#rw-mode-section").classList.toggle("active", rewriteMode === "section");
+    if (els.rewriteSentenceWrap) els.rewriteSentenceWrap.classList.toggle("hidden", rewriteMode !== "sentence");
+    if (els.rewriteSectionWrap) els.rewriteSectionWrap.classList.toggle("hidden", rewriteMode !== "section");
+    const hint = $("#rewrite-hint");
+    if (hint) {
+      hint.textContent =
+        rewriteMode === "section"
+          ? "Version an entire section in one block. Save a whole alternative draft or duplicate the current section, then swap anytime."
+          : "Click a sentence to iterate on it. Add versions by typing them yourself, then swap the one that fits. Nothing here is generated.";
+    }
+    renderRewrite();
+  }
+
+  function switchSectionVersion(sec, vid) {
+    if (!sec) return;
+    ensureSectionVersions(sec);
+    syncActiveSectionVersion(sec);
+    const target = sec.versions.find((v) => v.id === vid);
+    if (!target || sec.activeVersionId === vid) return;
+    pushUndo();
+    sec.activeVersionId = vid;
+    sec.heading = target.heading || "";
+    sec.paragraphs = cloneData(
+      target.paragraphs && target.paragraphs.length ? target.paragraphs : [emptyParagraph()]
+    );
+    selectedId =
+      (sec.paragraphs[0] && sec.paragraphs[0].sentences[0] && sec.paragraphs[0].sentences[0].id) || null;
+    selectedSecId = sec.id;
+    multi = new Set();
+    renderAll();
+    scheduleSave();
+  }
+
+  function renderSectionRewrite() {
+    if (!els.secVersionList) return;
+    const sec = activeSection();
+    if (!sec) {
+      if (els.secRwTitle) els.secRwTitle.textContent = "No section";
+      els.secVersionList.innerHTML = `<div class="empty-panel">Add a section first.</div>`;
+      return;
+    }
+    selectedSecId = sec.id;
+    if (els.secRwTitle) {
+      els.secRwTitle.textContent = "Section · " + (sec.heading || "Untitled");
+    }
+    syncActiveSectionVersion(sec);
+    const versions = Array.isArray(sec.versions) && sec.versions.length
+      ? sec.versions
+      : [{ id: "live", heading: sec.heading || "", paragraphs: sec.paragraphs }];
+    const activeId = Array.isArray(sec.versions) && sec.versions.length ? sec.activeVersionId : "live";
+
+    els.secVersionList.innerHTML = "";
+    versions.forEach((v, idx) => {
+      const row = document.createElement("div");
+      row.className = "version" + (v.id === activeId ? " active" : "");
+      const body = document.createElement("div");
+      body.className = "v-body";
+      const paras = Array.isArray(v.paragraphs) ? v.paragraphs : [];
+      const text = paras
+        .map((p) => (p.sentences || []).map(activeText).join(" ").trim())
+        .filter(Boolean)
+        .join("\n\n");
+      const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+      const meta = document.createElement("span");
+      meta.className = "v-meta";
+      meta.textContent = `v${idx + 1} · ${paras.length} ${paras.length === 1 ? "para" : "paras"} · ${words}w`;
+      const prev = document.createElement("p");
+      prev.className = "v-preview";
+      prev.textContent = text || "(empty section)";
+      body.append(meta, prev);
+
+      const mark = document.createElement("div");
+      mark.className = "mark";
+      row.append(mark, body);
+
+      if (Array.isArray(sec.versions) && sec.versions.length > 1) {
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn ghost danger";
+        del.textContent = "×";
+        del.title = "Delete section version";
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (sec.versions.length <= 1) return;
+          pushUndo();
+          sec.versions = sec.versions.filter((x) => x.id !== v.id);
+          if (sec.activeVersionId === v.id) {
+            const next = sec.versions[0];
+            sec.activeVersionId = next.id;
+            sec.heading = next.heading || "";
+            sec.paragraphs = cloneData(
+              next.paragraphs && next.paragraphs.length ? next.paragraphs : [emptyParagraph()]
+            );
+            selectedId =
+              (sec.paragraphs[0] && sec.paragraphs[0].sentences[0] && sec.paragraphs[0].sentences[0].id) || null;
+          }
+          renderAll();
+          scheduleSave();
+        });
+        row.appendChild(del);
+      }
+
+      row.addEventListener("click", () => {
+        if (!Array.isArray(sec.versions) || !sec.versions.length) return;
+        switchSectionVersion(sec, v.id);
+      });
+      els.secVersionList.appendChild(row);
+    });
+  }
+
   function renderRewrite() {
+    if (rewriteMode === "section") {
+      renderSectionRewrite();
+      return;
+    }
     const loc = selectedId ? findSentence(doc, selectedId) : null;
     if (!loc) {
       els.rewriteEmpty.classList.remove("hidden");
       els.rewritePanel.classList.add("hidden");
       return;
     }
+    selectedSecId = loc.sec.id;
     els.rewriteEmpty.classList.add("hidden");
     els.rewritePanel.classList.remove("hidden");
     els.versionList.innerHTML = "";
@@ -1389,6 +1575,69 @@
       addVersionFromInput();
     }
   });
+
+  $("#rw-mode-sentence").addEventListener("click", () => setRewriteMode("sentence"));
+  $("#rw-mode-section").addEventListener("click", () => setRewriteMode("section"));
+
+  function duplicateSectionVersion() {
+    const sec = activeSection();
+    if (!sec) return;
+    pushUndo();
+    ensureSectionVersions(sec);
+    syncActiveSectionVersion(sec);
+    const vid = uid();
+    sec.versions.push({
+      id: vid,
+      heading: sec.heading || "",
+      paragraphs: cloneData(sec.paragraphs),
+      createdAt: new Date().toISOString(),
+    });
+    sec.activeVersionId = vid;
+    renderAll();
+    scheduleSave();
+  }
+
+  function addSectionVersionFromInput() {
+    const sec = activeSection();
+    const raw = (els.newSecVersion && els.newSecVersion.value ? els.newSecVersion.value : "")
+      .replace(/\r/g, "")
+      .trim();
+    if (!sec || !raw) return;
+    pushUndo();
+    ensureSectionVersions(sec);
+    syncActiveSectionVersion(sec);
+    const blocks = raw.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+    const newParas = blocks.map((block) => {
+      const lines = block.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+      return {
+        id: uid(),
+        style: "body",
+        sentences: lines.length ? lines.map((l) => emptySentence(l)) : [emptySentence("")],
+      };
+    });
+    if (!newParas.length) newParas.push(emptyParagraph());
+    const vid = uid();
+    sec.versions.push({
+      id: vid,
+      heading: sec.heading || "",
+      paragraphs: cloneData(newParas),
+      createdAt: new Date().toISOString(),
+    });
+    sec.activeVersionId = vid;
+    sec.paragraphs = newParas;
+    selectedId = (newParas[0] && newParas[0].sentences[0] && newParas[0].sentences[0].id) || null;
+    selectedSecId = sec.id;
+    multi = new Set();
+    els.newSecVersion.value = "";
+    renderAll();
+    scheduleSave();
+    requestAnimationFrame(() => {
+      if (els.newSecVersion) els.newSecVersion.focus();
+    });
+  }
+
+  $("#btn-dup-sec-version").addEventListener("click", duplicateSectionVersion);
+  $("#btn-add-sec-version").addEventListener("click", addSectionVersionFromInput);
 
   $("#btn-add-section").addEventListener("click", () => {
     pushUndo();
