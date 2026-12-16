@@ -11,7 +11,7 @@
     <header class="topbar">
       <div class="crumbs">
         <span class="crumb muted">Local</span>
-        <span class="version-tag" title="App build version">v0.2.0</span>
+        <span class="version-tag" title="App build version">v0.2.1</span>
         <span class="sep">/</span>
         <h1 class="title" id="title" contenteditable="true" spellcheck="true" data-placeholder="Untitled">Untitled</h1>
       </div>
@@ -186,12 +186,20 @@
             <option value="section">Current section</option>
             <option value="paragraph">Current paragraph</option>
           </select>
+          <div class="scope-hint" id="note-scope-hint"></div>
           <textarea id="new-note" rows="3" placeholder="Make a note…"></textarea>
           <button type="button" class="btn primary" id="btn-add-note">Add note</button>
           <div id="notes-list" class="stack"></div>
         </section>
         <section class="tab-panel hidden" data-panel="refs">
           <div class="sidebar-head"><h2>References</h2></div>
+          <label class="add-label" for="ref-scope">Attach to</label>
+          <select id="ref-scope" class="sel block-sel" title="Where this reference belongs">
+            <option value="essay">Whole essay</option>
+            <option value="section">Current section</option>
+            <option value="paragraph">Current paragraph</option>
+          </select>
+          <div class="scope-hint" id="ref-scope-hint"></div>
           <textarea id="new-ref" rows="3" placeholder="Paste a quote, URL, or citation…"></textarea>
           <button type="button" class="btn primary" id="btn-add-ref">Add reference</button>
           <div id="refs-list" class="stack"></div>

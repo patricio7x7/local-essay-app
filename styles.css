@@ -785,3 +785,55 @@ html[data-theme="dark"][data-palette="rose"] { --canvas: #1a1114; --bg: #140c0f;
 }
 .fmt.align svg { display: block; }
 .sidebar-foot .shortcuts + .shortcuts { margin-top: 8px; }
+
+.scope-hint {
+  font-size: 11px;
+  color: var(--muted);
+  margin: -2px 0 8px;
+  min-height: 1.2em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scope-hint.warn { color: var(--warn); }
+
+.card.is-current {
+  border: 1px solid var(--sage-mid);
+  background: var(--sage-soft);
+}
+
+.p-attachments,
+.sec-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 2px 28px;
+}
+.sec-attachments {
+  margin: -4px 0 10px 0;
+}
+.attach-pill {
+  appearance: none;
+  border: 1px solid var(--sage-mid);
+  background: var(--sage-soft);
+  color: var(--sage-ink);
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.attach-pill:hover { filter: brightness(0.96); }
+.attach-pill.is-ref {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--muted);
+}
+.attach-pill.is-ref:hover { color: var(--ink); background: var(--bg); }
+
+.paragraph.flash-target,
+.section.flash-target > .heading {
+  outline: 2px solid var(--sage);
+  outline-offset: 4px;
+  border-radius: 8px;
+}

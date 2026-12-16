@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "0.2.0";
+  const APP_VERSION = "0.2.1";
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -366,6 +366,38 @@
       });
       wrap.appendChild(h);
 
+      const secNotes = (doc.notes || []).filter((n) => n.scope === "section" && n.sectionId === sec.id);
+      const secRefs = (doc.references || []).filter((r) => r.scope === "section" && r.sectionId === sec.id);
+      if (secNotes.length || secRefs.length) {
+        const bar = document.createElement("div");
+        bar.className = "sec-attachments";
+        if (secNotes.length) {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "attach-pill";
+          pill.textContent = secNotes.length + (secNotes.length === 1 ? " note" : " notes");
+          pill.addEventListener("click", () => {
+            const first = sec.paragraphs[0] && sec.paragraphs[0].sentences[0];
+            if (first) selectSentence(first.id, true);
+            setRightCollapsed(false, "notes");
+          });
+          bar.appendChild(pill);
+        }
+        if (secRefs.length) {
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "attach-pill is-ref";
+          pill.textContent = secRefs.length + (secRefs.length === 1 ? " ref" : " refs");
+          pill.addEventListener("click", () => {
+            const first = sec.paragraphs[0] && sec.paragraphs[0].sentences[0];
+            if (first) selectSentence(first.id, true);
+            setRightCollapsed(false, "refs");
+          });
+          bar.appendChild(pill);
+        }
+        wrap.appendChild(bar);
+      }
+
       sec.paragraphs.forEach((p) => {
         const pel = document.createElement("div");
         pel.className = "paragraph";
@@ -387,6 +419,36 @@
         p.sentences.forEach((s, i) => {
           pel.appendChild(renderSentence(s, sec, p, i));
         });
+
+        const pNotes = (doc.notes || []).filter((n) => n.scope === "paragraph" && n.paragraphId === p.id);
+        const pRefs = (doc.references || []).filter((r) => r.scope === "paragraph" && r.paragraphId === p.id);
+        if (pNotes.length || pRefs.length) {
+          const bar = document.createElement("div");
+          bar.className = "p-attachments";
+          if (pNotes.length) {
+            const pill = document.createElement("button");
+            pill.type = "button";
+            pill.className = "attach-pill";
+            pill.textContent = pNotes.length + (pNotes.length === 1 ? " note" : " notes");
+            pill.addEventListener("click", () => {
+              if (p.sentences[0]) selectSentence(p.sentences[0].id, true);
+              setRightCollapsed(false, "notes");
+            });
+            bar.appendChild(pill);
+          }
+          if (pRefs.length) {
+            const pill = document.createElement("button");
+            pill.type = "button";
+            pill.className = "attach-pill is-ref";
+            pill.textContent = pRefs.length + (pRefs.length === 1 ? " ref" : " refs");
+            pill.addEventListener("click", () => {
+              if (p.sentences[0]) selectSentence(p.sentences[0].id, true);
+              setRightCollapsed(false, "refs");
+            });
+            bar.appendChild(pill);
+          }
+          pel.appendChild(bar);
+        }
 
         pel.addEventListener("dragover", (e) => {
           e.preventDefault();
@@ -830,6 +892,12 @@
           const joined = (activeText(prev) + " " + activeText(s)).replace(/\s+/g, " ").trim();
           setActiveText(prev, joined);
         }
+        (doc.notes || []).forEach((n) => {
+          if (n.paragraphId === loc.p.id) n.paragraphId = prevP.id;
+        });
+        (doc.references || []).forEach((r) => {
+          if (r.paragraphId === loc.p.id) r.paragraphId = prevP.id;
+        });
         loc.sec.paragraphs.splice(loc.pi, 1);
         selectedId = prev.id;
         multi = new Set();
@@ -907,6 +975,9 @@
   function selectSentence(id, rerender = true) {
     if (selectedId === id && !rerender) {
       renderRewrite();
+      renderNotes();
+      renderRefs();
+      updateScopeHints();
       if (typeof syncFormatBar === "function") syncFormatBar();
       return;
     }
@@ -915,6 +986,9 @@
     $$(".sentence").forEach((n) => n.classList.toggle("selected", n.dataset.sid === id));
     els.editor.classList.remove("focus-mode");
     renderRewrite();
+    renderNotes();
+    renderRefs();
+    updateScopeHints();
   }
 
   function startDrag(e, payload) {
@@ -1150,7 +1224,7 @@
     });
   }
 
-  function noteLabel(n) {
+  function scopeLabel(n) {
     if (n.scope === "paragraph" && n.paragraphId) {
       let found = null;
       doc.sections.forEach((sec) => {
@@ -1161,7 +1235,7 @@
           }
         });
       });
-      return found || "Paragraph";
+      return found || "Paragraph (missing)";
     }
     if (n.scope === "section" && n.sectionId) {
       const sec = doc.sections.find((s) => s.id === n.sectionId);
@@ -1170,19 +1244,39 @@
     return "Whole essay";
   }
 
-  function renderNotes() {
-    const el = els.notes;
+  function flashScopeTarget(n) {
+    requestAnimationFrame(() => {
+      const sel =
+        n.scope === "paragraph" && n.paragraphId
+          ? `.paragraph[data-pid="${n.paragraphId}"]`
+          : n.sectionId
+          ? `.section[data-sec="${n.sectionId}"]`
+          : null;
+      const target = sel ? $(sel) : null;
+      if (!target) return;
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+      target.classList.add("flash-target");
+      setTimeout(() => target.classList.remove("flash-target"), 1200);
+    });
+  }
+
+  function renderScopedList(el, items, key) {
     el.innerHTML = "";
-    if (!doc.notes.length) {
+    if (!items.length) {
       el.innerHTML = `<div class="empty-panel">Nothing here yet.</div>`;
       return;
     }
-    doc.notes.forEach((n) => {
+    const loc = selectedId ? findSentence(doc, selectedId) : null;
+    items.forEach((n) => {
       const card = document.createElement("div");
-      card.className = "card";
+      const isCurrent =
+        loc &&
+        ((n.scope === "paragraph" && n.paragraphId === loc.p.id) ||
+          (n.scope === "section" && n.sectionId === loc.sec.id));
+      card.className = "card" + (isCurrent ? " is-current" : "");
       const meta = document.createElement("span");
       meta.className = "note-meta";
-      meta.textContent = noteLabel(n);
+      meta.textContent = scopeLabel(n);
       const body = document.createElement("span");
       body.className = "note-body";
       body.textContent = n.text;
@@ -1192,17 +1286,18 @@
       del.textContent = "×";
       del.addEventListener("click", () => {
         pushUndo();
-        doc.notes = doc.notes.filter((x) => x.id !== n.id);
+        doc[key] = doc[key].filter((x) => x.id !== n.id);
         renderAll();
         scheduleSave();
       });
       card.append(meta, body, del);
       if (n.sectionId || n.paragraphId) {
         card.style.cursor = "pointer";
+        card.title = "Jump to attached " + (n.scope === "paragraph" ? "paragraph" : "section");
         card.addEventListener("click", (ev) => {
           if (ev.target === del) return;
           let targetId = null;
-          if (n.paragraphId) {
+          if (n.scope === "paragraph" && n.paragraphId) {
             doc.sections.forEach((sec) =>
               sec.paragraphs.forEach((p) => {
                 if (p.id === n.paragraphId && p.sentences[0]) targetId = p.sentences[0].id;
@@ -1219,6 +1314,7 @@
             multi = new Set();
             renderAll();
             focusSentence(targetId);
+            flashScopeTarget(n);
           }
         });
       }
@@ -1226,29 +1322,12 @@
     });
   }
 
-  function renderStack(el, items, key) {
-    el.innerHTML = "";
-    if (!items.length) {
-      el.innerHTML = `<div class="empty-panel">Nothing here yet.</div>`;
-      return;
-    }
-    items.forEach((n) => {
-      const card = document.createElement("div");
-      card.className = "card";
-      card.textContent = n.text;
-      const del = document.createElement("button");
-      del.className = "del";
-      del.type = "button";
-      del.textContent = "×";
-      del.addEventListener("click", () => {
-        pushUndo();
-        doc[key] = doc[key].filter((x) => x.id !== n.id);
-        renderAll();
-        scheduleSave();
-      });
-      card.appendChild(del);
-      el.appendChild(card);
-    });
+  function renderNotes() {
+    renderScopedList(els.notes, doc.notes, "notes");
+  }
+
+  function renderRefs() {
+    renderScopedList(els.refs, doc.references, "references");
   }
 
   function updateStats() {
@@ -1282,8 +1361,9 @@
     renderRewrite();
     renderOutline();
     renderNotes();
-    renderStack(els.refs, doc.references, "references");
+    renderRefs();
     updateStats();
+    updateScopeHints();
     if (typeof syncFormatBar === "function") syncFormatBar();
   }
 
@@ -1333,41 +1413,63 @@
     });
   });
 
-  $("#btn-add-note").addEventListener("click", () => {
-    const text = $("#new-note").value.trim();
+  function updateScopeHints() {
+    const loc = selectedId ? findSentence(doc, selectedId) : null;
+    [
+      { selId: "#note-scope", hintId: "#note-scope-hint" },
+      { selId: "#ref-scope", hintId: "#ref-scope-hint" },
+    ].forEach(({ selId, hintId }) => {
+      const sel = $(selId);
+      const hint = $(hintId);
+      if (!sel || !hint) return;
+      const scope = sel.value || "essay";
+      hint.classList.remove("warn");
+      if (scope === "essay") {
+        hint.textContent = "Target: Whole essay";
+      } else if (!loc) {
+        hint.textContent = "Click a sentence in the draft first";
+        hint.classList.add("warn");
+      } else if (scope === "section") {
+        hint.textContent = "Target: Section · " + (loc.sec.heading || "Untitled");
+      } else {
+        const preview = loc.p.sentences.map(activeText).join(" ").trim().split(/\s+/).slice(0, 5).join(" ");
+        hint.textContent = "Target: Paragraph · " + (preview || "empty") + (preview ? "…" : "");
+      }
+    });
+  }
+
+  function addScopedItem(inputSel, scopeSel, key, label) {
+    const input = $(inputSel);
+    const text = input.value.trim();
     if (!text) return;
-    const scope = ($("#note-scope") && $("#note-scope").value) || "essay";
-    const note = { id: uid(), text, createdAt: new Date().toISOString(), scope };
+    const scope = ($(scopeSel) && $(scopeSel).value) || "essay";
+    const item = { id: uid(), text, createdAt: new Date().toISOString(), scope };
     const loc = selectedId ? findSentence(doc, selectedId) : null;
     if (scope === "section") {
       if (!loc) {
-        alert("Click a sentence in the section you want this note attached to.");
+        alert(`Click a sentence in the section you want this ${label} attached to.`);
         return;
       }
-      note.sectionId = loc.sec.id;
+      item.sectionId = loc.sec.id;
     } else if (scope === "paragraph") {
       if (!loc) {
-        alert("Click a sentence in the paragraph you want this note attached to.");
+        alert(`Click a sentence in the paragraph you want this ${label} attached to.`);
         return;
       }
-      note.sectionId = loc.sec.id;
-      note.paragraphId = loc.p.id;
+      item.sectionId = loc.sec.id;
+      item.paragraphId = loc.p.id;
     }
     pushUndo();
-    doc.notes.push(note);
-    $("#new-note").value = "";
+    doc[key].push(item);
+    input.value = "";
     renderAll();
     scheduleSave();
-  });
-  $("#btn-add-ref").addEventListener("click", () => {
-    const text = $("#new-ref").value.trim();
-    if (!text) return;
-    pushUndo();
-    doc.references.push({ id: uid(), text });
-    $("#new-ref").value = "";
-    renderAll();
-    scheduleSave();
-  });
+  }
+
+  $("#note-scope").addEventListener("change", updateScopeHints);
+  $("#ref-scope").addEventListener("change", updateScopeHints);
+  $("#btn-add-note").addEventListener("click", () => addScopedItem("#new-note", "#note-scope", "notes", "note"));
+  $("#btn-add-ref").addEventListener("click", () => addScopedItem("#new-ref", "#ref-scope", "references", "reference"));
 
   els.title.addEventListener("input", () => {
     doc.title = els.title.textContent.trim() || "Untitled";
