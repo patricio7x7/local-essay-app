@@ -18,6 +18,7 @@ DATA.mkdir(exist_ok=True)
 FOLIOS.mkdir(exist_ok=True)
 PORT = 8765
 HOST = "127.0.0.1"
+APP_VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").exists() else "0.2.0"
 
 
 def safe_name(name: str | None) -> str:

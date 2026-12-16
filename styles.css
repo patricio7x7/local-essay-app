@@ -42,6 +42,15 @@ body {
 }
 .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .crumb, .sep { color: var(--muted); font-size: 13px; }
+.version-tag {
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
 .title {
   margin: 0;
   font-size: 14px;

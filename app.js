@@ -1,4 +1,5 @@
 (() => {
+  const APP_VERSION = "0.2.0";
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
@@ -43,9 +44,10 @@
 
   const toMarkdown = (doc) => {
     const parts = [];
-    if (doc.title) parts.push("# " + doc.title, "");
-    doc.sections.forEach((sec) => {
-      if (sec.heading) parts.push("## " + sec.heading, "");
+    if (doc.title) parts.push("# " + doc.title.trim(), "");
+    doc.sections.forEach((sec, si) => {
+      if (si > 0 && !sec.heading) parts.push("");
+      if (sec.heading) parts.push("## " + sec.heading.trim(), "");
       sec.paragraphs.forEach((p) => {
         const style = p.style || "body";
         const bits = p.sentences.map(activeText).map((x) => x.trim()).filter(Boolean);
@@ -54,10 +56,15 @@
         else if (style === "h2") parts.push("## " + bits.join(" "), "");
         else if (style === "h3") parts.push("### " + bits.join(" "), "");
         else if (style === "h4") parts.push("#### " + bits.join(" "), "");
-        else if (style === "ul") bits.forEach((b) => parts.push("- " + b));
-        else if (style === "ol") bits.forEach((b, i) => parts.push(i + 1 + ". " + b));
-        else parts.push(bits.join(" "), "");
-        if (style === "ul" || style === "ol") parts.push("");
+        else if (style === "ul") {
+          bits.forEach((b) => parts.push("- " + b.replace(/\r?\n/g, "  \n")));
+          parts.push("");
+        } else if (style === "ol") {
+          bits.forEach((b, i) => parts.push(i + 1 + ". " + b.replace(/\r?\n/g, "  \n")));
+          parts.push("");
+        } else {
+          bits.forEach((b) => parts.push(b.replace(/\r?\n/g, "  \n"), ""));
+        }
       });
     });
     return parts.join("\n").trim() + "\n";
@@ -73,13 +80,13 @@
         const bits = p.sentences.map(activeText).map((x) => x.trim()).filter(Boolean);
         if (!bits.length) return;
         if (style === "ul") {
-          bits.forEach((b) => parts.push("- " + b));
+          bits.forEach((b) => parts.push("- " + b.replace(/\r?\n/g, "\r\n")));
           parts.push("");
         } else if (style === "ol") {
-          bits.forEach((b, i) => parts.push(i + 1 + ". " + b));
+          bits.forEach((b, i) => parts.push(i + 1 + ". " + b.replace(/\r?\n/g, "\r\n")));
           parts.push("");
         } else {
-          parts.push(bits.join(" "), "");
+          bits.forEach((b) => parts.push(b.replace(/\r?\n/g, "\r\n"), ""));
         }
       });
     });
@@ -101,10 +108,14 @@
         if (style === "h1" || style === "h2" || style === "h3" || style === "h4") {
           body += `<${style}>${esc(bits.join(" "))}</${style}>\n`;
         } else if (style === "ul") {
-          body += "<ul>" + bits.map((b) => `<li>${esc(b)}</li>`).join("") + "</ul>\n";
+          body += "<ul>" + bits.map((b) => `<li>${esc(b).replace(/\r?\n/g, "<br>")}</li>`).join("") + "</ul>\n";
         } else if (style === "ol") {
-          body += "<ol>" + bits.map((b) => `<li>${esc(b)}</li>`).join("") + "</ol>\n";
-        } else body += `<p>${esc(bits.join(" "))}</p>\n`;
+          body += "<ol>" + bits.map((b) => `<li>${esc(b).replace(/\r?\n/g, "<br>")}</li>`).join("") + "</ol>\n";
+        } else {
+          bits.forEach((b) => {
+            body += `<p>${esc(b).replace(/\r?\n/g, "<br>")}</p>\n`;
+          });
+        }
       });
     });
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(
@@ -121,7 +132,8 @@
         .replace(/[^\x00-\x7F]/g, (ch) => {
           const code = ch.charCodeAt(0);
           return "\\u" + (code > 32767 ? code - 65536 : code) + "?";
-        });
+        })
+        .replace(/\r?\n/g, "\\line ");
     const out = [
       "{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\fs24",
       "\\pard\\sa240{\\fs36\\b " + esc(doc.title || "Untitled") + "}\\par",
@@ -152,7 +164,9 @@
             out.push("\\pard\\li360" + sa + String(i + 1) + ". " + esc(b) + "\\par");
           });
         } else {
-          out.push("\\pard\\sa200\\sl276\\slmult1 " + esc(bits.join(" ")) + "\\par");
+          bits.forEach((b) => {
+            out.push("\\pard\\sa200\\sl276\\slmult1 " + esc(b) + "\\par");
+          });
         }
       });
     });
