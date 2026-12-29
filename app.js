@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "0.3.0";
+  const APP_VERSION = "0.3.1";
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
   const cloneData = (x) => JSON.parse(JSON.stringify(x));
@@ -7,26 +7,131 @@
   const uid = () =>
     crypto.randomUUID ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2) + Date.now();
 
-  const emptySentence = (text = "") => {
+  const escapeHtml = (t) =>
+    String(t || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  function serializeInlineNode(node) {
+    if (node.nodeType === 3) return escapeHtml((node.nodeValue || "").replace(/\r?\n/g, ""));
+    if (node.nodeType !== 1) return "";
+    let inner = "";
+    node.childNodes.forEach((c) => {
+      inner += serializeInlineNode(c);
+    });
+    if (!inner) return "";
+    const tag = node.tagName.toLowerCase();
+    const st = node.style || {};
+    const fw = st.fontWeight || "";
+    const td = st.textDecoration || st.textDecorationLine || "";
+    const isBold = tag === "b" || tag === "strong" || (tag === "span" && (fw === "bold" || Number(fw) >= 600));
+    const isItalic = tag === "i" || tag === "em" || (tag === "span" && st.fontStyle === "italic");
+    const isUnder = tag === "u" || (tag === "span" && td.includes("underline"));
+    if (isUnder) inner = `<u>${inner}</u>`;
+    if (isItalic) inner = `<i>${inner}</i>`;
+    if (isBold) inner = `<b>${inner}</b>`;
+    return inner;
+  }
+
+  function sanitizeInlineHtml(source) {
+    let root;
+    if (typeof source === "string") {
+      root = document.createElement("div");
+      root.innerHTML = source;
+    } else if (source && source.childNodes) {
+      root = source;
+    } else {
+      return null;
+    }
+    let out = "";
+    root.childNodes.forEach((c) => {
+      out += serializeInlineNode(c);
+    });
+    return /<(b|i|u)>/.test(out) ? out : null;
+  }
+
+  function inlineHtmlToMarkdown(html) {
+    const root = document.createElement("div");
+    root.innerHTML = html || "";
+    const walkNode = (node) => {
+      if (node.nodeType === 3) return node.nodeValue || "";
+      if (node.nodeType !== 1) return "";
+      let inner = "";
+      node.childNodes.forEach((c) => {
+        inner += walkNode(c);
+      });
+      if (!inner) return "";
+      const tag = node.tagName.toLowerCase();
+      if (tag === "b" || tag === "strong") return `**${inner}**`;
+      if (tag === "i" || tag === "em") return `*${inner}*`;
+      if (tag === "u") return `<u>${inner}</u>`;
+      return inner;
+    };
+    let out = "";
+    root.childNodes.forEach((c) => {
+      out += walkNode(c);
+    });
+    return out;
+  }
+
+  function inlineHtmlToRtf(html, esc) {
+    const root = document.createElement("div");
+    root.innerHTML = html || "";
+    const walkNode = (node) => {
+      if (node.nodeType === 3) return esc(node.nodeValue || "");
+      if (node.nodeType !== 1) return "";
+      let inner = "";
+      node.childNodes.forEach((c) => {
+        inner += walkNode(c);
+      });
+      if (!inner) return "";
+      const tag = node.tagName.toLowerCase();
+      if (tag === "b" || tag === "strong") return `{\\b ${inner}}`;
+      if (tag === "i" || tag === "em") return `{\\i ${inner}}`;
+      if (tag === "u") return `{\\ul ${inner}}`;
+      return inner;
+    };
+    let out = "";
+    root.childNodes.forEach((c) => {
+      out += walkNode(c);
+    });
+    return out;
+  }
+
+  const emptySentence = (text = "", html = null) => {
     const vid = uid();
-    return { id: uid(), versions: [{ id: vid, text }], activeVersionId: vid };
+    const v = { id: vid, text };
+    if (html) v.html = html;
+    return { id: uid(), versions: [v], activeVersionId: vid };
   };
   const emptyParagraph = (style = "body") => ({ id: uid(), style, sentences: [emptySentence()] });
   const emptySection = (heading = "") => ({ id: uid(), heading, paragraphs: [emptyParagraph()] });
   const emptyDoc = () => ({ title: "Untitled", sections: [emptySection()], notes: [], references: [] });
 
+  const activeVersion = (s) => s.versions.find((x) => x.id === s.activeVersionId) || s.versions[0] || null;
   const activeText = (s) => {
-    const v = s.versions.find((x) => x.id === s.activeVersionId);
-    return (v && v.text) || (s.versions[0] && s.versions[0].text) || "";
+    const v = activeVersion(s);
+    return (v && v.text) || "";
   };
-  const setActiveText = (s, text) => {
+  const activeHtml = (s) => {
+    const v = activeVersion(s);
+    if (v && v.html) return v.html;
+    return escapeHtml(activeText(s));
+  };
+  const setActiveContent = (s, text, html = null) => {
     let v = s.versions.find((x) => x.id === s.activeVersionId);
     if (!v) {
       v = { id: uid(), text };
       s.versions.push(v);
       s.activeVersionId = v.id;
-    } else v.text = text;
+    } else {
+      v.text = text;
+    }
+    if (html) v.html = html;
+    else delete v.html;
   };
+  const setActiveText = (s, text) => setActiveContent(s, text, null);
 
   const walk = (doc, fn) => {
     doc.sections.forEach((sec, si) => {
@@ -51,7 +156,13 @@
       if (sec.heading) parts.push("## " + sec.heading.trim(), "");
       sec.paragraphs.forEach((p) => {
         const style = p.style || "body";
-        const bits = p.sentences.map(activeText).map((x) => x.trim()).filter(Boolean);
+        const bits = p.sentences
+          .map((s) => {
+            const v = activeVersion(s);
+            const raw = v && v.html ? inlineHtmlToMarkdown(v.html) : activeText(s);
+            return raw.trim();
+          })
+          .filter(Boolean);
         if (!bits.length) return;
         if (style === "h1") parts.push("# " + bits.join(" "), "");
         else if (style === "h2") parts.push("## " + bits.join(" "), "");
@@ -94,27 +205,25 @@
     return parts.join("\r\n").trim() + "\r\n";
   };
   const toHtmlArticle = (doc) => {
-    const esc = (t) =>
-      String(t)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
+    const esc = escapeHtml;
     let body = `<h1>${esc(doc.title || "Untitled")}</h1>\n`;
     doc.sections.forEach((sec) => {
       if (sec.heading) body += `<h2>${esc(sec.heading)}</h2>\n`;
       sec.paragraphs.forEach((p) => {
         const style = p.style || "body";
-        const bits = p.sentences.map(activeText).map((x) => x.trim()).filter(Boolean);
+        const bits = p.sentences
+          .filter((s) => activeText(s).trim())
+          .map((s) => activeHtml(s).trim());
         if (!bits.length) return;
         if (style === "h1" || style === "h2" || style === "h3" || style === "h4") {
-          body += `<${style}>${esc(bits.join(" "))}</${style}>\n`;
+          body += `<${style}>${bits.join(" ")}</${style}>\n`;
         } else if (style === "ul") {
-          body += "<ul>" + bits.map((b) => `<li>${esc(b).replace(/\r?\n/g, "<br>")}</li>`).join("") + "</ul>\n";
+          body += "<ul>" + bits.map((b) => `<li>${b.replace(/\r?\n/g, "<br>")}</li>`).join("") + "</ul>\n";
         } else if (style === "ol") {
-          body += "<ol>" + bits.map((b) => `<li>${esc(b).replace(/\r?\n/g, "<br>")}</li>`).join("") + "</ol>\n";
+          body += "<ol>" + bits.map((b) => `<li>${b.replace(/\r?\n/g, "<br>")}</li>`).join("") + "</ol>\n";
         } else {
           bits.forEach((b) => {
-            body += `<p>${esc(b).replace(/\r?\n/g, "<br>")}</p>\n`;
+            body += `<p>${b.replace(/\r?\n/g, "<br>")}</p>\n`;
           });
         }
       });
@@ -135,6 +244,10 @@
           return "\\u" + (code > 32767 ? code - 65536 : code) + "?";
         })
         .replace(/\r?\n/g, "\\line ");
+    const rtfBit = (s) => {
+      const v = activeVersion(s);
+      return v && v.html ? inlineHtmlToRtf(v.html, esc) : esc(activeText(s).trim());
+    };
     const out = [
       "{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\fs24",
       "\\pard\\sa240{\\fs36\\b " + esc(doc.title || "Untitled") + "}\\par",
@@ -148,25 +261,26 @@
       }
       sec.paragraphs.forEach((p) => {
         const style = p.style || "body";
-        const bits = p.sentences.map(activeText).map((x) => x.trim()).filter(Boolean);
-        if (!bits.length) return;
-        if (style === "h1") out.push("\\pard\\sb240\\sa140{\\fs44\\b " + esc(bits.join(" ")) + "}\\par");
-        else if (style === "h2") out.push("\\pard\\sb220\\sa120{\\fs34\\b " + esc(bits.join(" ")) + "}\\par");
-        else if (style === "h3") out.push("\\pard\\sb180\\sa100{\\fs28\\b " + esc(bits.join(" ")) + "}\\par");
-        else if (style === "h4") out.push("\\pard\\sb140\\sa100{\\fs24\\b " + esc(bits.join(" ")) + "}\\par");
+        const nonEmpty = p.sentences.filter((s) => activeText(s).trim());
+        if (!nonEmpty.length) return;
+        const bits = nonEmpty.map(rtfBit);
+        if (style === "h1") out.push("\\pard\\sb240\\sa140{\\fs44\\b " + bits.join(" ") + "}\\par");
+        else if (style === "h2") out.push("\\pard\\sb220\\sa120{\\fs34\\b " + bits.join(" ") + "}\\par");
+        else if (style === "h3") out.push("\\pard\\sb180\\sa100{\\fs28\\b " + bits.join(" ") + "}\\par");
+        else if (style === "h4") out.push("\\pard\\sb140\\sa100{\\fs24\\b " + bits.join(" ") + "}\\par");
         else if (style === "ul") {
           bits.forEach((b, idx) => {
             const sa = idx === bits.length - 1 ? "\\sa200" : "\\sa60";
-            out.push("\\pard\\li360" + sa + "\\bullet  " + esc(b) + "\\par");
+            out.push("\\pard\\li360" + sa + "\\bullet  " + b + "\\par");
           });
         } else if (style === "ol") {
           bits.forEach((b, i) => {
             const sa = i === bits.length - 1 ? "\\sa200" : "\\sa60";
-            out.push("\\pard\\li360" + sa + String(i + 1) + ". " + esc(b) + "\\par");
+            out.push("\\pard\\li360" + sa + String(i + 1) + ". " + b + "\\par");
           });
         } else {
           bits.forEach((b) => {
-            out.push("\\pard\\sa200\\sl276\\slmult1 " + esc(b) + "\\par");
+            out.push("\\pard\\sa200\\sl276\\slmult1 " + b + "\\par");
           });
         }
       });
@@ -561,7 +675,9 @@
     text.style.width = "100%";
     text.style.boxSizing = "border-box";
     text.style.textAlign = s.align || "left";
-    text.textContent = activeText(s);
+    const vCur = activeVersion(s);
+    if (vCur && vCur.html) text.innerHTML = vCur.html;
+    else text.textContent = activeText(s);
 
     text.addEventListener("focus", () => selectSentence(s.id, false));
     text.addEventListener("mousedown", (e) => {
@@ -598,7 +714,8 @@
     text.addEventListener("click", () => selectSentence(s.id, false));
     text.addEventListener("input", () => {
       const cleaned = text.textContent.replace(/\n/g, "");
-      setActiveText(s, cleaned);
+      const html = sanitizeInlineHtml(text);
+      setActiveContent(s, cleaned, html);
       updateSlashFromText(s, text);
       updateBadges();
       updateStats();
@@ -648,17 +765,27 @@
     const range = sel.getRangeAt(0);
     if (!el.contains(range.startContainer)) return true;
     const full = el.textContent || "";
-    const off = saveCaretOffset(el);
-    if (dir === "up") {
-      const rects = range.getClientRects();
-      const elRect = el.getBoundingClientRect();
-      if (!rects.length) return off === 0;
-      return rects[0].top - elRect.top < 4;
+    if (!full.length) return true;
+
+    const elRange = document.createRange();
+    elRange.selectNodeContents(el);
+    const lineRects = [...elRange.getClientRects()].filter((r) => r.height > 0 && r.width > 0);
+    if (lineRects.length <= 1) return true;
+
+    const minTop = Math.min(...lineRects.map((r) => r.top));
+    const maxBottom = Math.max(...lineRects.map((r) => r.bottom));
+    if (maxBottom - minTop <= lineRects[0].height * 1.4) return true;
+
+    const probe = range.cloneRange();
+    probe.collapse(dir === "up");
+    const rects = [...probe.getClientRects()].filter((r) => r.height > 0);
+    if (!rects.length) {
+      const off = saveCaretOffset(el);
+      return dir === "up" ? off === 0 : off >= full.length;
     }
-    const rects = range.getClientRects();
-    const elRect = el.getBoundingClientRect();
-    if (!rects.length) return off === full.length;
-    return elRect.bottom - rects[0].bottom < 4;
+    const r = rects[0];
+    if (dir === "up") return r.top <= minTop + 4;
+    return r.bottom >= maxBottom - 4;
   }
 
   function moveSelection(dir, extend) {
@@ -668,12 +795,13 @@
     const j = dir === "up" ? i - 1 : i + 1;
     if (j < 0 || j >= all.length) return false;
     const target = all[j];
+    const atStart = dir === "down";
     if (extend) {
       const from = anchorId || selectedId;
       selectedId = target;
       multi = new Set(idsBetween(from, target));
       renderAll();
-      focusSentence(target);
+      focusSentence(target, atStart);
       const el = $(`.sentence[data-sid="${target}"]`);
       if (el) el.scrollIntoView({ block: "nearest" });
       return true;
@@ -682,7 +810,7 @@
     anchorId = target;
     selectedId = target;
     renderAll();
-    focusSentence(target);
+    focusSentence(target, atStart);
     const el = $(`.sentence[data-sid="${target}"]`);
     if (el) el.scrollIntoView({ block: "nearest" });
     return true;
@@ -882,10 +1010,22 @@
         return;
       }
     }
+    const meta = e.metaKey || e.ctrlKey;
+    if (meta && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "b" || k === "i" || k === "u") {
+        e.preventDefault();
+        const cmd = k === "b" ? "bold" : k === "i" ? "italic" : "underline";
+        applyInlineFormat(cmd);
+        return;
+      }
+    }
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       const dir = e.key === "ArrowUp" ? "up" : "down";
-      e.preventDefault();
-      moveSelection(dir, Boolean(e.shiftKey));
+      if (multi.size > 1 || caretAtEdge(textEl, dir)) {
+        e.preventDefault();
+        moveSelection(dir, Boolean(e.shiftKey));
+      }
       return;
     }
     if (e.key === "Enter") {
@@ -895,17 +1035,14 @@
       if (!loc) return;
       const style = loc.p.style || "body";
       const empty = !(activeText(s) || "").trim();
-      const raw = textEl.textContent || "";
-      const { start, end } = getSelectionOffsets(textEl);
-      const before = raw.slice(0, start).replace(/[ \t]+$/, "");
-      const after = raw.slice(end).replace(/^[ \t]+/, "");
+      const { beforeText, beforeHtml, afterText, afterHtml } = splitInlineContentAtSelection(textEl);
 
       if (style === "body" || e.shiftKey || (empty && style !== "body")) {
         if (empty && style !== "body" && loc.p.sentences.length === 1) {
           loc.p.style = "body";
         }
-        setActiveText(s, before);
-        const newS = emptySentence(after);
+        setActiveContent(s, beforeText, beforeHtml);
+        const newS = emptySentence(afterText, afterHtml);
         const trailing = loc.p.sentences.splice(loc.xi + 1);
         const np = { id: uid(), style: "body", sentences: [newS, ...trailing] };
         loc.sec.paragraphs.splice(loc.pi + 1, 0, np);
@@ -916,8 +1053,8 @@
         return;
       }
 
-      setActiveText(s, before);
-      const newS = emptySentence(after);
+      setActiveContent(s, beforeText, beforeHtml);
+      const newS = emptySentence(afterText, afterHtml);
       loc.p.sentences.splice(loc.xi + 1, 0, newS);
       selectedId = newS.id;
       renderAll();
@@ -941,8 +1078,7 @@
       // Previous sentence in same paragraph → merge into it
       if (loc.xi > 0) {
         const prev = loc.p.sentences[loc.xi - 1];
-        const joined = (activeText(prev) + (activeText(s) ? " " + activeText(s) : "")).replace(/\s+/g, " ").trim();
-        setActiveText(prev, joined);
+        mergeSentenceContent(prev, s);
         loc.p.sentences.splice(loc.xi, 1);
         selectedId = prev.id;
         multi = new Set();
@@ -957,8 +1093,7 @@
         const prevP = loc.sec.paragraphs[loc.pi - 1];
         const prev = prevP.sentences[prevP.sentences.length - 1];
         if ((activeText(s) || "").trim()) {
-          const joined = (activeText(prev) + " " + activeText(s)).replace(/\s+/g, " ").trim();
-          setActiveText(prev, joined);
+          mergeSentenceContent(prev, s);
         }
         (doc.notes || []).forEach((n) => {
           if (n.paragraphId === loc.p.id) n.paragraphId = prevP.id;
@@ -987,8 +1122,7 @@
             doc.sections.splice(loc.si, 1);
           }
         } else if ((activeText(s) || "").trim()) {
-          const joined = (activeText(prev) + " " + activeText(s)).replace(/\s+/g, " ").trim();
-          setActiveText(prev, joined);
+          mergeSentenceContent(prev, s);
           loc.p.sentences.splice(0, 1);
           if (!loc.p.sentences.length) {
             loc.sec.paragraphs.splice(loc.pi, 1);
@@ -1004,6 +1138,53 @@
       }
 
       // Top of document — nothing to merge into
+    }
+  }
+
+  function splitInlineContentAtSelection(textEl) {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !textEl.contains(sel.getRangeAt(0).startContainer)) {
+      const raw = (textEl.textContent || "").replace(/\r?\n/g, "");
+      return {
+        beforeText: raw.replace(/[ \t]+$/, ""),
+        beforeHtml: sanitizeInlineHtml(textEl),
+        afterText: "",
+        afterHtml: null,
+      };
+    }
+    const range = sel.getRangeAt(0);
+    const beforeRange = document.createRange();
+    beforeRange.selectNodeContents(textEl);
+    beforeRange.setEnd(range.startContainer, range.startOffset);
+    const beforeWrap = document.createElement("div");
+    beforeWrap.appendChild(beforeRange.cloneContents());
+    const beforeText = (beforeWrap.textContent || "").replace(/\r?\n/g, "").replace(/[ \t]+$/, "");
+    let beforeHtml = sanitizeInlineHtml(beforeWrap);
+    if (beforeHtml) beforeHtml = beforeHtml.replace(/[ \t]+$/, "");
+
+    const afterRange = document.createRange();
+    afterRange.selectNodeContents(textEl);
+    afterRange.setStart(range.endContainer, range.endOffset);
+    const afterWrap = document.createElement("div");
+    afterWrap.appendChild(afterRange.cloneContents());
+    const afterText = (afterWrap.textContent || "").replace(/\r?\n/g, "").replace(/^[ \t]+/, "");
+    let afterHtml = sanitizeInlineHtml(afterWrap);
+    if (afterHtml) afterHtml = afterHtml.replace(/^[ \t]+/, "");
+
+    return { beforeText, beforeHtml, afterText, afterHtml };
+  }
+
+  function mergeSentenceContent(prev, s) {
+    const prevTxt = activeText(prev);
+    const curTxt = activeText(s);
+    const joinedText = (prevTxt + (curTxt ? " " + curTxt : "")).replace(/\s+/g, " ").trim();
+    const pv = activeVersion(prev);
+    const sv = activeVersion(s);
+    if ((pv && pv.html) || (sv && sv.html)) {
+      const joinedHtml = (activeHtml(prev) + (curTxt ? " " + activeHtml(s) : "")).trim();
+      setActiveContent(prev, joinedText, sanitizeInlineHtml(joinedHtml));
+    } else {
+      setActiveText(prev, joinedText);
     }
   }
 
@@ -2058,13 +2239,59 @@
     return loc ? loc.p : null;
   }
 
+  function getSelectedTextRange() {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
+    const range = sel.getRangeAt(0);
+    if (!range.toString().length) return null;
+    const startEl =
+      range.startContainer.nodeType === 1
+        ? range.startContainer.closest(".sentence .text")
+        : range.startContainer.parentElement && range.startContainer.parentElement.closest(".sentence .text");
+    const endEl =
+      range.endContainer.nodeType === 1
+        ? range.endContainer.closest(".sentence .text")
+        : range.endContainer.parentElement && range.endContainer.parentElement.closest(".sentence .text");
+    if (!startEl || startEl !== endEl) return null;
+    const row = startEl.closest(".sentence");
+    const sid = row && row.dataset.sid;
+    if (!sid) return null;
+    return { range, textEl: startEl, sid };
+  }
+
+  function applyInlineFormat(cmd) {
+    const info = getSelectedTextRange();
+    if (!info) return;
+    const loc = findSentence(doc, info.sid);
+    if (!loc) return;
+    pushUndo();
+    document.execCommand(cmd, false, null);
+    const cleaned = info.textEl.textContent.replace(/\n/g, "");
+    const html = sanitizeInlineHtml(info.textEl);
+    setActiveContent(loc.s, cleaned, html);
+    syncFormatBar();
+    scheduleSave();
+  }
+
   function syncFormatBar() {
     const p = currentParagraph();
     const style = (p && p.style) || "body";
-    document.querySelectorAll(".fmt:not(.align)").forEach((b) => b.classList.toggle("on", b.dataset.style === style));
+    document.querySelectorAll(".fmt[data-style]").forEach((b) => b.classList.toggle("on", b.dataset.style === style));
     const loc = selectedId ? findSentence(doc, selectedId) : null;
     const align = (loc && loc.s.align) || "left";
     document.querySelectorAll(".fmt.align").forEach((b) => b.classList.toggle("on", b.dataset.align === align));
+    const selInfo = getSelectedTextRange();
+    document.querySelectorAll(".fmt.inline-fmt").forEach((b) => {
+      const cmd = b.dataset.cmd;
+      b.classList.toggle("is-disabled", !selInfo);
+      let active = false;
+      if (selInfo && cmd) {
+        try {
+          active = document.queryCommandState(cmd);
+        } catch (_) {}
+      }
+      b.classList.toggle("on", Boolean(selInfo && active));
+    });
   }
 
   const _selectSentence = selectSentence;
@@ -2081,11 +2308,25 @@
     focusSentence(loc.s.id);
   }
 
-  document.querySelectorAll(".fmt:not(.align)").forEach((b) => {
+  document.querySelectorAll(".fmt[data-style]").forEach((b) => {
     b.addEventListener("click", () => {
       if (!b.dataset.style) return;
       applyBlockStyle(b.dataset.style);
     });
+  });
+
+  document.querySelectorAll(".fmt.inline-fmt").forEach((b) => {
+    b.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+    });
+    b.addEventListener("click", () => {
+      if (!b.dataset.cmd) return;
+      applyInlineFormat(b.dataset.cmd);
+    });
+  });
+
+  document.addEventListener("selectionchange", () => {
+    syncFormatBar();
   });
 
   function applyPrefs() {

@@ -902,3 +902,22 @@ html[data-theme="dark"][data-palette="rose"] { --canvas: #1a1114; --bg: #140c0f;
   background: var(--panel);
   color: var(--sage-ink);
 }
+
+.fmt.inline-fmt {
+  min-width: 28px;
+  font-family: var(--serif);
+  font-size: 13px;
+}
+.fmt.inline-fmt.is-disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.fmt.inline-fmt.is-disabled:hover {
+  background: transparent;
+  color: var(--muted);
+}
+.editor .sentence .text b,
+.editor .sentence .text strong { font-weight: 700; }
+.editor .sentence .text i,
+.editor .sentence .text em { font-style: italic; }
+.editor .sentence .text u { text-decoration: underline; text-underline-offset: 2px; }

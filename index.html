@@ -11,7 +11,7 @@
     <header class="topbar">
       <div class="crumbs">
         <span class="crumb muted">Local</span>
-        <span class="version-tag" title="App build version">v0.3.0</span>
+        <span class="version-tag" title="App build version">v0.3.1</span>
         <span class="sep">/</span>
         <h1 class="title" id="title" contenteditable="true" spellcheck="true" data-placeholder="Untitled">Untitled</h1>
       </div>
@@ -108,7 +108,8 @@
           <dl class="shortcut-list">
             <div><dt>Enter</dt><dd>New paragraph in P (splits at cursor)</dd></div>
             <div><dt>Shift+Enter</dt><dd>New paragraph → resets to P</dd></div>
-            <div><dt>↑ / ↓</dt><dd>Move between sentences</dd></div>
+            <div><dt>↑ / ↓</dt><dd>Move up / down by line</dd></div>
+            <div><dt>Cmd/Ctrl+B/I/U</dt><dd>Bold / Italic / Underline selection</dd></div>
             <div><dt>Shift+↑ / ↓</dt><dd>Extend selection</dd></div>
             <div><dt>Shift+click</dt><dd>Select a range</dd></div>
             <div><dt>Backspace</dt><dd>Merge up / delete selection</dd></div>
@@ -146,6 +147,10 @@
           <span class="fmt-gap"></span>
           <button type="button" class="fmt" data-style="ul" title="Bullets">•</button>
           <button type="button" class="fmt" data-style="ol" title="Numbered">1.</button>
+          <span class="fmt-gap"></span>
+          <button type="button" class="fmt inline-fmt is-disabled" data-cmd="bold" title="Bold (highlighted text only)"><b>B</b></button>
+          <button type="button" class="fmt inline-fmt is-disabled" data-cmd="italic" title="Italic (highlighted text only)"><i>I</i></button>
+          <button type="button" class="fmt inline-fmt is-disabled" data-cmd="underline" title="Underline (highlighted text only)"><u>U</u></button>
           <span class="fmt-gap"></span>
           <button type="button" class="fmt align" data-align="left" title="Align left"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4V5zm0 6h10v2H4v-2zm0 6h16v2H4v-2z"/></svg></button>
           <button type="button" class="fmt align" data-align="center" title="Align center"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4V5zm3 6h10v2H7v-2zm-3 6h16v2H4v-2z"/></svg></button>
